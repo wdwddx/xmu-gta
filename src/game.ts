@@ -99,10 +99,9 @@ function blockedMove(x: number, z: number, fromX: number, fromZ: number) {
   return blocked(x, z, p.ride ? bikeRadius : 0.43) ||
     cars.some(c => overlap(c, x, z) > Math.max(0, overlap(c, fromX, fromZ)));
 }
-function canSteer(heading: number) {
-  const dx = Math.sin(heading), dz = -Math.cos(heading);
-  const oldX = Math.sin(p.heading), oldZ = -Math.cos(p.heading);
-  return !wheelOffsets.some(q =>
+function turnBlocked(oldHeading: number, dx: number, dz: number) {
+  const oldX = Math.sin(oldHeading), oldZ = -Math.cos(oldHeading);
+  return wheelOffsets.some(q =>
     blockedMove(p.x + dx * q, p.z + dz * q, p.x + oldX * q, p.z + oldZ * q),
   );
 }
@@ -330,15 +329,20 @@ function frame(dt: number) {
       p.yaw += delta;
       speed = 0;
     }
-    const da =
+    const oldHeading = p.heading, oldYaw = p.yaw;
+    let da =
       side * dt * 1.63 * Math.min(1, Math.abs(speed) * 0.74) * Math.sign(speed);
-    // Reject just the turn if either wheel would clip a wall. Keep rolling.
-    if (da && canSteer(p.heading + da)) {
-      p.heading += da;
-      p.yaw += da;
-    }
+    p.heading += da;
+    p.yaw += da;
     dx = Math.sin(p.heading);
     dz = -Math.cos(p.heading);
+    // Keep the last clear wheel direction and camera angle before translating.
+    if (p.heading !== oldHeading && turnBlocked(oldHeading, dx, dz)) {
+      p.heading = oldHeading;
+      p.yaw = oldYaw;
+      dx = Math.sin(oldHeading);
+      dz = -Math.cos(oldHeading);
+    }
   } else {
     turn = Math.atan2(side, forward);
     speed = approach(

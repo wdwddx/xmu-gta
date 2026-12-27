@@ -63,8 +63,8 @@ try {
     const arrived = await handoff(2);
     // At x=9.77 there is only 5 mm of spare clearance beside the plinth.
     // A rejected turn must not leave the front or rear wheel inside it.
-    async function steer(x, drive, turn, escape) {
-      const mounted = await attempt(10.7, 0, x, 0);
+    async function steer(x, drive, turn, escape, z = 0) {
+      const mounted = await attempt(x + 0.8, z, x, z);
       key("keydown", drive);
       key("keydown", turn);
       await new Promise(resolve => setTimeout(resolve, 400));
@@ -77,14 +77,20 @@ try {
       key("keydown", escape);
       await new Promise(resolve => setTimeout(resolve, 650));
       key("keyup", escape);
-      return { riding: mounted.riding, hits, heading: pose.heading, travel: save().z - pose.z };
+      return { riding: mounted.riding, hits, heading: pose.heading, yaw: pose.yaw,
+        minWheelX: pose.x - 0.55 * Math.abs(Math.sin(pose.heading)), travel: save().z - pose.z };
     }
     const forward = await steer(9.77, "KeyW", "KeyD", "KeyW");
     const reverse = await steer(9.77, "KeyS", "KeyD", "KeyS");
     const backOut = await steer(9.77, "KeyW", "KeyA", "KeyS");
     const open = await steer(10.82, "KeyW", "KeyD", "KeyW");
+    // A stopped car beside the bike leaves the same 5 mm of lateral clearance.
+    car.position.z = -52;
+    car.userData.speed = 0;
+    const besideCar = await steer(car.position.x + 1.365, "KeyW", "KeyA", "KeyS", -53);
+    const carEdge = car.position.x + 1.36;
     return { far, near, corner, parked, occupied, exit, trapped, clear, waiting, arrived,
-      forward, reverse, backOut, open };
+      forward, reverse, backOut, open, besideCar, carEdge };
   });
   console.log(results);
   assert.deepEqual(errors, []);
@@ -100,10 +106,13 @@ try {
   assert.ok(!clear.riding && clear.x > 10.82, "Use the usual side when clear");
   assert.deepEqual(results.waiting, { offered: false, status: 1 });
   assert.deepEqual(results.arrived, { offered: true, status: 2 });
-  for (const sample of [results.forward, results.reverse, results.backOut, results.open]) {
+  for (const sample of [results.forward, results.reverse, results.backOut, results.open, results.besideCar]) {
     assert.ok(sample.riding);
     assert.deepEqual(sample.hits, ["", ""]);
+    assert.equal(sample.yaw, sample.heading, "Rejected turns must not rotate the camera");
   }
+  assert.ok(results.besideCar.minWheelX >= results.carEdge, "Keep both wheels clear of the car");
+  assert.ok(results.besideCar.travel > 0.1, "Can back out alongside the car");
   assert.ok(results.forward.travel < -0.1, "Can ride past the plinth");
   assert.ok(results.reverse.travel > 0.1 && results.backOut.travel > 0.1, "Can reverse away");
   assert.ok(results.open.heading > 0.05, "Steering still works in open space");
